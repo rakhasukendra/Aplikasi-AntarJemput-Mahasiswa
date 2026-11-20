@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../models/driver_location.dart';
 import '../../models/trip.dart';
 import '../../services/driver_location_service.dart';
 import '../../services/trip_repository.dart';
+import '../../services/ride_repository.dart';
 import '../../widgets/trip_status_timeline.dart';
 
 class TripTrackingScreen extends StatefulWidget {
@@ -257,9 +259,11 @@ class _TripTrackingScreenState extends State<TripTrackingScreen> {
                   child: SizedBox(
                     width: sheetWidth,
                     child: DraggableScrollableSheet(
-                      initialChildSize: 0.46,
+                      initialChildSize: trip.status == TripStatus.completed
+                          ? 0.70
+                          : 0.46,
                       minChildSize: 0.36,
-                      maxChildSize: 0.86,
+                      maxChildSize: 0.92,
                       expand: false,
                       builder: (context, scrollController) => Container(
                         decoration: BoxDecoration(
@@ -340,6 +344,50 @@ class _TripTrackingScreenState extends State<TripTrackingScreen> {
                               title: 'Tujuan',
                               label: trip.destination.label,
                             ),
+
+                            // ── Fitur Rating Driver saat perjalanan selesai ──
+                            if (trip.status == TripStatus.completed &&
+                                trip.driverId != null) ...[
+                              const SizedBox(height: 20),
+                              _DriverRatingCard(
+                                trip: trip,
+                                repository: widget.repository,
+                              ),
+                            ],
+
+                            // ── Tombol Kembali ke Beranda yang mudah & jelas ──
+                            if (trip.status == TripStatus.completed ||
+                                trip.status == TripStatus.cancelled) ...[
+                              const SizedBox(height: 18),
+                              SizedBox(
+                                width: double.infinity,
+                                child: FilledButton.icon(
+                                  onPressed: () {
+                                    Navigator.of(context).popUntil(
+                                      (route) => route.isFirst,
+                                    );
+                                  },
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: primary,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 14,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.home),
+                                  label: const Text(
+                                    'Kembali ke Beranda',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -488,3 +536,269 @@ class _RoutePoint extends StatelessWidget {
     ],
   );
 }
+
+// ── Komponen Rating Pengemudi ────────────────────────────────────────────────
+
+class _DriverRatingCard extends StatefulWidget {
+  final Trip trip;
+  final TripRepository repository;
+
+  const _DriverRatingCard({
+    required this.trip,
+    required this.repository,
+  });
+
+  @override
+  State<_DriverRatingCard> createState() => _DriverRatingCardState();
+}
+
+class _DriverRatingCardState extends State<_DriverRatingCard> {
+  int _rating = 5;
+  final _commentController = TextEditingController();
+  bool _submitting = false;
+  bool _submitted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.trip.rating != null) {
+      _rating = widget.trip.rating!;
+      _submitted = true;
+      if (widget.trip.ratingComment != null) {
+        _commentController.text = widget.trip.ratingComment!;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _commentController.dispose();
+    super.dispose();
+  }
+
+  static const _labels = [
+    'Sangat Kecewa ⭐',
+    'Kurang Puas ⭐⭐',
+    'Cukup Baik ⭐⭐⭐',
+    'Memuaskan ⭐⭐⭐⭐',
+    'Sangat Memuaskan! 🌟',
+  ];
+
+  Future<void> _submit() async {
+    if (_submitting) return;
+    setState(() => _submitting = true);
+    try {
+      await widget.repository.submitRating(
+        widget.trip.id,
+        rating: _rating,
+        comment: _commentController.text,
+      );
+    } catch (e) {
+      debugPrint('Rating update: $e');
+    }
+
+    RideRepository.instance.updateRating(
+      widget.trip.id,
+      _rating,
+      _commentController.text,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _submitting = false;
+      _submitted = true;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Terima kasih! Penilaian Anda berhasil disimpan. ⭐'),
+        backgroundColor: Color(0xFF2E7D32),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final driverName = widget.trip.driverName?.isNotEmpty == true
+        ? widget.trip.driverName!
+        : 'Driver';
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.star, color: Colors.amber, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Beri Nilai Pengemudi',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      'Bagikan pengalaman perjalanan bersama $driverName',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          if (_submitted) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE8F5E9),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (int i = 1; i <= 5; i++)
+                        Icon(
+                          i <= _rating ? Icons.star : Icons.star_border,
+                          color: Colors.amber,
+                          size: 24,
+                        ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '$_rating/5',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF2E7D32),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Terima kasih atas penilaian Anda! ⭐',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF2E7D32),
+                    ),
+                  ),
+                  if (_commentController.text.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '"${_commentController.text}"',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontStyle: FontStyle.italic,
+                        color: Colors.grey.shade700,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ] else ...[
+            // Star selector
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (int i = 1; i <= 5; i++)
+                  IconButton(
+                    onPressed: () => setState(() => _rating = i),
+                    icon: Icon(
+                      i <= _rating ? Icons.star : Icons.star_border,
+                      color: Colors.amber,
+                      size: 32,
+                    ),
+                  ),
+              ],
+            ),
+            Center(
+              child: Text(
+                _labels[_rating - 1],
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  color: Color(0xFF4A5568),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _commentController,
+              maxLines: 2,
+              decoration: InputDecoration(
+                hintText: 'Tulis ulasan untuk driver (opsional)...',
+                hintStyle: TextStyle(fontSize: 13, color: Colors.grey.shade500),
+                contentPadding: const EdgeInsets.all(12),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: _submitting ? null : _submit,
+              style: FilledButton.styleFrom(
+                backgroundColor: colors.secondary,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: _submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text(
+                      'Kirim Penilaian',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+

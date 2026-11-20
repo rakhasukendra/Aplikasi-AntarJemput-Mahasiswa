@@ -3,7 +3,6 @@ import 'ride_location.dart';
 enum RideStatus {
   pending('Menunggu'),
   accepted('Diterima'),
-  rejected('Ditolak'),
   completed('Selesai'),
   cancelled('Dibatalkan');
 
@@ -19,6 +18,8 @@ class RideRequest {
   final int passengerCount;
   final RideLocation? pickupLocation;
   final RideLocation? destinationLocation;
+  int? rating;
+  String? ratingComment;
   RideStatus status;
 
   RideRequest({
@@ -29,6 +30,8 @@ class RideRequest {
     required this.passengerCount,
     this.pickupLocation,
     this.destinationLocation,
+    this.rating,
+    this.ratingComment,
     this.status = RideStatus.pending,
   });
 }

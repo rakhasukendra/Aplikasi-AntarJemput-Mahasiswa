@@ -17,8 +17,24 @@ class RideRepository extends ChangeNotifier {
   }
 
   void updateStatus(String id, RideStatus status) {
-    final request = _items.firstWhere((r) => r.id == id);
-    request.status = status;
+    final index = _items.indexWhere((r) => r.id == id);
+    if (index == -1) return; // ID tidak ditemukan, abaikan
+    _items[index].status = status;
+    notifyListeners();
+  }
+
+  void updateRating(String id, int rating, String? comment) {
+    final index = _items.indexWhere((r) => r.id == id);
+    if (index == -1) return;
+    _items[index].rating = rating;
+    if (comment != null && comment.trim().isNotEmpty) {
+      _items[index].ratingComment = comment.trim();
+    }
+    notifyListeners();
+  }
+
+  void clear() {
+    _items.clear();
     notifyListeners();
   }
 }

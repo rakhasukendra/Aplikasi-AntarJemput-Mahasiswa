@@ -18,6 +18,8 @@ void main() {
       ),
       passengerCount: 2,
       status: TripStatus.accepted,
+      rating: 5,
+      ratingComment: 'Pelayanan sangat ramah!',
     );
 
     final decoded = Trip.fromMap(trip.id, trip.toMap());
@@ -25,6 +27,8 @@ void main() {
     expect(decoded.destination.longitude, 110.9);
     expect(decoded.status, TripStatus.accepted);
     expect(decoded.driverName, 'Budi');
+    expect(decoded.rating, 5);
+    expect(decoded.ratingComment, 'Pelayanan sangat ramah!');
   });
 
   test('unconfigured repository rejects live trip creation', () async {

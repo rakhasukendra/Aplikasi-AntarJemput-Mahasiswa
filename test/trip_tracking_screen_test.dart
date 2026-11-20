@@ -146,6 +146,46 @@ void main() {
       closeTo(110.858, 0.0001),
     );
   });
+
+  testWidgets('completed trip displays rating card and return to home button', (
+    tester,
+  ) async {
+    final trip = Trip(
+      id: 'trip-done',
+      passengerId: 'passenger-1',
+      driverId: 'driver-1',
+      driverName: 'Pak Joko',
+      pickup: const RideLocation(
+        latitude: -7.558,
+        longitude: 110.856,
+        label: 'Gerbang kampus',
+      ),
+      destination: const RideLocation(
+        latitude: -7.56,
+        longitude: 110.86,
+        label: 'Perpustakaan',
+      ),
+      passengerCount: 1,
+      status: TripStatus.completed,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TripTrackingScreen(
+          tripId: trip.id,
+          passengerId: trip.passengerId,
+          repository: _FakeTripRepository(trip),
+          locationService: DriverLocationService(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Perjalanan selesai'), findsOneWidget);
+    expect(find.text('Beri Nilai Pengemudi'), findsOneWidget);
+    expect(find.textContaining('Pak Joko'), findsWidgets);
+    expect(find.text('Kembali ke Beranda'), findsOneWidget);
+  });
 }
 
 class _FakeTripRepository extends TripRepository {
@@ -155,6 +195,13 @@ class _FakeTripRepository extends TripRepository {
 
   @override
   Stream<Trip?> watchTrip(String tripId) => Stream.value(trip);
+
+  @override
+  Future<void> submitRating(
+    String tripId, {
+    required int rating,
+    String? comment,
+  }) async {}
 }
 
 class _FakeLocationService extends DriverLocationService {

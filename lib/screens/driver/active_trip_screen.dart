@@ -143,7 +143,7 @@ class _ActiveTripScreenState extends State<ActiveTripScreen> {
                     const SizedBox(height: 10),
                     Text('Tujuan: ${trip.destination.label}'),
                     const SizedBox(height: 12),
-                    Text('Status: ${trip.status.name}'),
+                    _StatusBadge(status: trip.status),
                   ],
                 ),
               ),
@@ -202,9 +202,147 @@ class _ActiveTripScreenState extends State<ActiveTripScreen> {
                 onPressed: () => _setStatus(TripStatus.cancelled),
                 child: const Text('Batalkan perjalanan'),
               ),
+            if (trip.status == TripStatus.completed && trip.rating != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.amber.shade400, width: 1.5),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.amber.withValues(alpha: 0.1),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.star, color: Colors.amber, size: 20),
+                        SizedBox(width: 6),
+                        Text(
+                          'Penilaian dari Penumpang:',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        for (int i = 1; i <= 5; i++)
+                          Icon(
+                            i <= trip.rating! ? Icons.star : Icons.star_border,
+                            color: Colors.amber,
+                            size: 22,
+                          ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${trip.rating}/5',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: Color(0xFFB45309),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (trip.ratingComment != null &&
+                        trip.ratingComment!.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        '"${trip.ratingComment}"',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontStyle: FontStyle.italic,
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+            if (trip.status == TripStatus.completed ||
+                trip.status == TripStatus.cancelled) ...[
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () => Navigator.of(context).pop(),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                icon: const Icon(Icons.arrow_back),
+                label: const Text(
+                  'Kembali ke Daftar Perjalanan',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
           ],
         ),
       );
     },
   );
+}
+
+// ── BUG-7 fix: label status bahasa Indonesia ─────────────────────────────────
+
+class _StatusBadge extends StatelessWidget {
+  final TripStatus status;
+  const _StatusBadge({required this.status});
+
+  static String _label(TripStatus s) => switch (s) {
+    TripStatus.requested => 'Menunggu driver',
+    TripStatus.accepted => 'Menuju titik jemput',
+    TripStatus.arrived => 'Tiba di titik jemput',
+    TripStatus.inProgress => 'Dalam perjalanan',
+    TripStatus.completed => 'Perjalanan selesai',
+    TripStatus.cancelled => 'Dibatalkan',
+  };
+
+  static Color _color(TripStatus s) => switch (s) {
+    TripStatus.requested => Colors.orange,
+    TripStatus.accepted => Colors.blue,
+    TripStatus.arrived => Colors.indigo,
+    TripStatus.inProgress => Colors.purple,
+    TripStatus.completed => Colors.green,
+    TripStatus.cancelled => Colors.grey,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _color(status);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.circle, size: 8, color: color),
+          const SizedBox(width: 6),
+          Text(
+            _label(status),
+            style: TextStyle(
+              color: color,
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

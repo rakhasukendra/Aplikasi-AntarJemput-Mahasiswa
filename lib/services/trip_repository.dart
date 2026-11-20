@@ -116,6 +116,23 @@ class TripRepository {
     });
   }
 
+  Future<void> submitRating(
+    String tripId, {
+    required int rating,
+    String? comment,
+  }) async {
+    final firestore = _firestore;
+    if (firestore == null) throw StateError('Firebase belum disiapkan.');
+    final ref = _trips.doc(tripId);
+    await ref.update({
+      'rating': rating,
+      if (comment != null && comment.trim().isNotEmpty)
+        'ratingComment': comment.trim(),
+      'ratedAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
   static Map<String, dynamic> _fromFirestore(Map<String, dynamic> data) {
     final result = Map<String, dynamic>.from(data);
     for (final key in ['createdAt', 'updatedAt', 'scheduledAt']) {

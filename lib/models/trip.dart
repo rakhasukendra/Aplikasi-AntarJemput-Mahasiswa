@@ -23,6 +23,8 @@ class Trip {
   final DateTime? scheduledAt;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final int? rating;
+  final String? ratingComment;
 
   const Trip({
     required this.id,
@@ -36,6 +38,8 @@ class Trip {
     this.scheduledAt,
     this.createdAt,
     this.updatedAt,
+    this.rating,
+    this.ratingComment,
   });
 
   Map<String, Object?> toMap() => {
@@ -49,6 +53,8 @@ class Trip {
     'scheduledAt': scheduledAt,
     'createdAt': createdAt,
     'updatedAt': updatedAt,
+    if (rating != null) 'rating': rating,
+    if (ratingComment != null) 'ratingComment': ratingComment,
   };
 
   factory Trip.fromMap(String id, Map<String, dynamic> map) {
@@ -74,6 +80,8 @@ class Trip {
       scheduledAt: readDate(map['scheduledAt']),
       createdAt: readDate(map['createdAt']),
       updatedAt: readDate(map['updatedAt']),
+      rating: (map['rating'] as num?)?.toInt(),
+      ratingComment: map['ratingComment'] as String?,
     );
   }
 }

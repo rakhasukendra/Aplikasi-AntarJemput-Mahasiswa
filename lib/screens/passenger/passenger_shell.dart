@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../models/app_user.dart';
 import '../../models/ride_request.dart';
+import '../../models/trip.dart';
 import '../../services/driver_location_service.dart';
 import '../../services/trip_repository.dart';
 
@@ -31,6 +33,217 @@ class PassengerShell extends StatefulWidget {
 class _PassengerShellState extends State<PassengerShell> {
   static const _titles = ['Beranda', 'Riwayat'];
   int _index = 0;
+
+  StreamSubscription<List<Trip>>? _tripsSub;
+  final Map<String, TripStatus> _knownTripStatus = {};
+  bool _initialLoad = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _subscribeToTrips();
+  }
+
+  void _subscribeToTrips() {
+    final repo = widget.tripRepository;
+    final userId = widget.user?.uid;
+    if (repo == null || !repo.isConfigured || userId == null) return;
+
+    _tripsSub = repo.passengerTrips(userId).listen((trips) {
+      if (!mounted) return;
+
+      if (_initialLoad) {
+        for (final t in trips) {
+          _knownTripStatus[t.id] = t.status;
+        }
+        _initialLoad = false;
+        return;
+      }
+
+      for (final trip in trips) {
+        final oldStatus = _knownTripStatus[trip.id];
+        _knownTripStatus[trip.id] = trip.status;
+
+        // Notifikasi saat driver menerima pesanan
+        if (oldStatus == TripStatus.requested &&
+            trip.status == TripStatus.accepted) {
+          _showTripAcceptedNotification(trip);
+        } else if (oldStatus == TripStatus.accepted &&
+            trip.status == TripStatus.arrived) {
+          _showStatusNotification(
+            title: 'Driver Tiba di Titik Jemput! 📍',
+            message: 'Driver sudah sampai di ${trip.pickup.label}.',
+            icon: Icons.place,
+            color: Colors.indigo,
+            trip: trip,
+          );
+        } else if (oldStatus == TripStatus.arrived &&
+            trip.status == TripStatus.inProgress) {
+          _showStatusNotification(
+            title: 'Perjalanan Dimulai 🛵',
+            message: 'Menuju ${trip.destination.label}. Selamat berkendara!',
+            icon: Icons.two_wheeler,
+            color: Colors.purple,
+            trip: trip,
+          );
+        } else if (oldStatus == TripStatus.inProgress &&
+            trip.status == TripStatus.completed) {
+          _showStatusNotification(
+            title: 'Perjalanan Selesai 🎉',
+            message: 'Anda telah sampai di tujuan. Terima kasih!',
+            icon: Icons.check_circle,
+            color: const Color(0xFF2E7D32),
+            trip: null,
+          );
+        }
+      }
+    });
+  }
+
+  void _showTripAcceptedNotification(Trip trip) {
+    final driver =
+        trip.driverName?.isNotEmpty == true ? trip.driverName! : 'Driver';
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.all(16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        backgroundColor: const Color(0xFF1E3A8A),
+        duration: const Duration(seconds: 10),
+        content: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.2),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.two_wheeler,
+                color: Colors.greenAccent,
+                size: 24,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Pesanan Diterima Driver! 🛵',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$driver sedang menuju ke titik jemput (${trip.pickup.label}).',
+                    style: const TextStyle(fontSize: 12, color: Colors.white70),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        action: SnackBarAction(
+          label: 'Lacak',
+          textColor: Colors.greenAccent,
+          onPressed: () {
+            final req = RideRequest(
+              id: trip.id,
+              pickup: trip.pickup.label,
+              destination: trip.destination.label,
+              scheduledAt:
+                  trip.scheduledAt ?? trip.createdAt ?? DateTime.now(),
+              passengerCount: trip.passengerCount,
+              pickupLocation: trip.pickup,
+              destinationLocation: trip.destination,
+              status: RideStatus.accepted,
+            );
+            _openTracking(req);
+          },
+        ),
+      ),
+    );
+  }
+
+  void _showStatusNotification({
+    required String title,
+    required String message,
+    required IconData icon,
+    required Color color,
+    Trip? trip,
+  }) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.all(16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        backgroundColor: color,
+        duration: const Duration(seconds: 8),
+        content: Row(
+          children: [
+            Icon(icon, color: Colors.white, size: 24),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    message,
+                    style: const TextStyle(fontSize: 12, color: Colors.white70),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        action: trip != null
+            ? SnackBarAction(
+                label: 'Lihat',
+                textColor: Colors.white,
+                onPressed: () {
+                  final req = RideRequest(
+                    id: trip.id,
+                    pickup: trip.pickup.label,
+                    destination: trip.destination.label,
+                    scheduledAt:
+                        trip.scheduledAt ?? trip.createdAt ?? DateTime.now(),
+                    passengerCount: trip.passengerCount,
+                    pickupLocation: trip.pickup,
+                    destinationLocation: trip.destination,
+                    status: RideStatus.accepted,
+                  );
+                  _openTracking(req);
+                },
+              )
+            : null,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _tripsSub?.cancel();
+    super.dispose();
+  }
 
   void _openTracking(RideRequest request) {
     final repository = widget.tripRepository;

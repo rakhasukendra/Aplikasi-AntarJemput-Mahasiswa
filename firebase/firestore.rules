@@ -24,7 +24,7 @@ service cloud.firestore {
       allow read: if signedIn() && request.auth.uid == uid;
       allow create: if signedIn() && request.auth.uid == uid
         && request.resource.data.role in ['passenger', 'driver']
-        && request.resource.data.displayName is string;
+        && request.resource.data.name is string;
       allow update, delete: if false;
     }
 
@@ -66,6 +66,12 @@ service cloud.firestore {
           && request.resource.data.status == 'cancelled'
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['status', 'updatedAt']))
+        || (resource.data.passengerId == request.auth.uid
+          && resource.data.status == 'completed'
+          && request.resource.data.rating is int
+          && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['rating', 'ratingComment', 'ratedAt', 'updatedAt']))
       );
       allow delete: if false;
     }

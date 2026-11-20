@@ -108,6 +108,29 @@ class LocalRideTrackingScreen extends StatelessWidget {
                   _RouteLine(label: request.pickup, isPickup: true),
                   const SizedBox(height: 12),
                   _RouteLine(label: request.destination, isPickup: false),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () => Navigator.of(
+                        context,
+                      ).popUntil((route) => route.isFirst),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      icon: const Icon(Icons.home),
+                      label: const Text(
+                        'Kembali ke Beranda',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),

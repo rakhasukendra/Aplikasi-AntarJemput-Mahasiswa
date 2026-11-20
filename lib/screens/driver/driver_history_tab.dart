@@ -7,9 +7,11 @@ import '../../services/driver_location_service.dart';
 import '../../utils/format.dart';
 import 'driver_trip_map_screen.dart';
 
+enum _DriverTripFilter { all, active, completed, cancelled }
+
 /// Tab riwayat perjalanan driver — menampilkan semua trip yang pernah
-/// ditangani oleh driver ini, mirip dengan RideListTab pada sisi penumpang.
-class DriverHistoryTab extends StatelessWidget {
+/// ditangani oleh driver ini dengan filter kategori.
+class DriverHistoryTab extends StatefulWidget {
   final String driverId;
   final TripRepository repository;
 
@@ -20,8 +22,15 @@ class DriverHistoryTab extends StatelessWidget {
   });
 
   @override
+  State<DriverHistoryTab> createState() => _DriverHistoryTabState();
+}
+
+class _DriverHistoryTabState extends State<DriverHistoryTab> {
+  _DriverTripFilter _filter = _DriverTripFilter.all;
+
+  @override
   Widget build(BuildContext context) {
-    if (!repository.isConfigured) {
+    if (!widget.repository.isConfigured) {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(24),
@@ -34,7 +43,7 @@ class DriverHistoryTab extends StatelessWidget {
     }
 
     return StreamBuilder<List<Trip>>(
-      stream: repository.driverTrips(driverId),
+      stream: widget.repository.driverTrips(widget.driverId),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return const Center(
@@ -45,22 +54,6 @@ class DriverHistoryTab extends StatelessWidget {
           return const Center(child: CircularProgressIndicator());
         }
         final trips = snapshot.data!;
-        if (trips.isEmpty) {
-          return const Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.two_wheeler_outlined,
-                  size: 64,
-                  color: Colors.grey,
-                ),
-                SizedBox(height: 8),
-                Text('Belum ada perjalanan yang ditangani'),
-              ],
-            ),
-          );
-        }
 
         // Urutkan: perjalanan aktif duluan, lalu yang terbaru
         final sorted = [...trips]..sort((a, b) {
@@ -72,15 +65,62 @@ class DriverHistoryTab extends StatelessWidget {
           return bTime.compareTo(aTime);
         });
 
-        return ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: sorted.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 12),
-          itemBuilder: (context, i) => _TripCard(
-            trip: sorted[i],
-            driverId: driverId,
-            repository: repository,
-          ),
+        final filtered = _applyFilter(sorted);
+        final counts = _countByFilter(sorted);
+
+        final ratedTrips = trips.where((t) => t.rating != null).toList();
+        final double avgRating = ratedTrips.isEmpty
+            ? 0.0
+            : ratedTrips.map((t) => t.rating!).reduce((a, b) => a + b) /
+                ratedTrips.length;
+        final int totalCompleted =
+            trips.where((t) => t.status == TripStatus.completed).length;
+
+        return Column(
+          children: [
+            _DriverRatingSummaryHeader(
+              averageRating: avgRating,
+              totalReviews: ratedTrips.length,
+              totalCompleted: totalCompleted,
+            ),
+            _DriverFilterBar(
+              selected: _filter,
+              onChanged: (f) => setState(() => _filter = f),
+              counts: counts,
+            ),
+            Expanded(
+              child: filtered.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.two_wheeler_outlined,
+                            size: 64,
+                            color: Colors.grey.shade400,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            _filter == _DriverTripFilter.all
+                                ? 'Belum ada perjalanan yang ditangani'
+                                : 'Tidak ada perjalanan di kategori ini',
+                            style: TextStyle(color: Colors.grey.shade600),
+                          ),
+                        ],
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 12),
+                      itemBuilder: (context, i) => _TripCard(
+                        trip: filtered[i],
+                        driverId: widget.driverId,
+                        repository: widget.repository,
+                      ),
+                    ),
+            ),
+          ],
         );
       },
     );
@@ -90,6 +130,79 @@ class DriverHistoryTab extends StatelessWidget {
       s == TripStatus.accepted ||
       s == TripStatus.arrived ||
       s == TripStatus.inProgress;
+
+  List<Trip> _applyFilter(List<Trip> items) => switch (_filter) {
+    _DriverTripFilter.all => items,
+    _DriverTripFilter.active => items.where((t) => _isActive(t.status)).toList(),
+    _DriverTripFilter.completed =>
+      items.where((t) => t.status == TripStatus.completed).toList(),
+    _DriverTripFilter.cancelled =>
+      items.where((t) => t.status == TripStatus.cancelled).toList(),
+  };
+
+  Map<_DriverTripFilter, int> _countByFilter(List<Trip> items) => {
+    _DriverTripFilter.all: items.length,
+    _DriverTripFilter.active: items.where((t) => _isActive(t.status)).length,
+    _DriverTripFilter.completed:
+        items.where((t) => t.status == TripStatus.completed).length,
+    _DriverTripFilter.cancelled:
+        items.where((t) => t.status == TripStatus.cancelled).length,
+  };
+}
+
+class _DriverFilterBar extends StatelessWidget {
+  final _DriverTripFilter selected;
+  final ValueChanged<_DriverTripFilter> onChanged;
+  final Map<_DriverTripFilter, int> counts;
+
+  const _DriverFilterBar({
+    required this.selected,
+    required this.onChanged,
+    required this.counts,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: Theme.of(context).colorScheme.surface,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            _chip(context, _DriverTripFilter.all, 'Semua'),
+            const SizedBox(width: 8),
+            _chip(context, _DriverTripFilter.active, 'Aktif'),
+            const SizedBox(width: 8),
+            _chip(context, _DriverTripFilter.completed, 'Selesai'),
+            const SizedBox(width: 8),
+            _chip(context, _DriverTripFilter.cancelled, 'Dibatalkan'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(BuildContext context, _DriverTripFilter filter, String label) {
+    final isSelected = selected == filter;
+    final count = counts[filter] ?? 0;
+    final colorScheme = Theme.of(context).colorScheme;
+    return FilterChip(
+      selected: isSelected,
+      onSelected: (_) => onChanged(filter),
+      label: Text('$label${count > 0 ? ' ($count)' : ''}'),
+      selectedColor: colorScheme.primary.withValues(alpha: 0.15),
+      checkmarkColor: colorScheme.primary,
+      labelStyle: TextStyle(
+        color: isSelected ? colorScheme.primary : colorScheme.onSurface,
+        fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+      ),
+      side: BorderSide(
+        color: isSelected ? colorScheme.primary : Colors.grey.shade300,
+      ),
+      showCheckmark: false,
+    );
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -144,6 +257,13 @@ class _TripCard extends StatelessWidget {
                 width: 1.5,
               )
             : null,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -209,6 +329,54 @@ class _TripCard extends StatelessWidget {
             style: const TextStyle(fontSize: 14, color: Colors.black87),
           ),
 
+          // Rating bintang dari penumpang jika ada
+          if (trip.rating != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.amber.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (int i = 1; i <= 5; i++)
+                    Icon(
+                      i <= trip.rating! ? Icons.star : Icons.star_border,
+                      size: 15,
+                      color: Colors.amber,
+                    ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${trip.rating}/5',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFFB45309),
+                    ),
+                  ),
+                  if (trip.ratingComment != null &&
+                      trip.ratingComment!.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '"${trip.ratingComment}"',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontStyle: FontStyle.italic,
+                          color: Colors.grey.shade700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+
           // Tombol lihat peta — hanya untuk trip aktif
           if (_isActive) ...[
             const SizedBox(height: 10),
@@ -238,3 +406,109 @@ class _TripCard extends StatelessWidget {
     );
   }
 }
+
+// ── Ringkasan Statistik Rating Driver ────────────────────────────────────────
+
+class _DriverRatingSummaryHeader extends StatelessWidget {
+  final double averageRating;
+  final int totalReviews;
+  final int totalCompleted;
+
+  const _DriverRatingSummaryHeader({
+    required this.averageRating,
+    required this.totalReviews,
+    required this.totalCompleted,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF1E3A8A), Color(0xFF2563EB)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF1E3A8A).withValues(alpha: 0.2),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        children: [
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.star, color: Colors.amber, size: 22),
+                  const SizedBox(width: 4),
+                  Text(
+                    totalReviews > 0 ? averageRating.toStringAsFixed(1) : '-',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              const Text(
+                'Rating Driver',
+                style: TextStyle(fontSize: 12, color: Colors.white70),
+              ),
+            ],
+          ),
+          Container(width: 1, height: 36, color: Colors.white24),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$totalReviews',
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 2),
+              const Text(
+                'Total Ulasan',
+                style: TextStyle(fontSize: 12, color: Colors.white70),
+              ),
+            ],
+          ),
+          Container(width: 1, height: 36, color: Colors.white24),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$totalCompleted',
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 2),
+              const Text(
+                'Selesai Antar',
+                style: TextStyle(fontSize: 12, color: Colors.white70),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
