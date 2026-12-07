@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../models/driver_location.dart';
@@ -32,11 +33,53 @@ class _DriverTripMapScreenState extends State<DriverTripMapScreen> {
   final MapController _mapController = MapController();
   LatLng? _followedCenter;
   bool _mapReady = false;
+  bool _startingLocation = false;
+  bool _locationAttempted = false;
+  String? _locationStartError;
 
   @override
   void dispose() {
     _mapController.dispose();
     super.dispose();
+  }
+
+  Future<void> _ensurePublishing() async {
+    if (!widget.locationService.isConfigured) return;
+    if (widget.locationService.activeTripId == widget.tripId) return;
+    if (_startingLocation || _locationAttempted) return;
+    _locationAttempted = true;
+    _startingLocation = true;
+    try {
+      await widget.locationService.startPublishing(
+        driverId: widget.driverId,
+        tripId: widget.tripId,
+      );
+      if (mounted) {
+        setState(() => _locationStartError = null);
+      }
+    } on PermissionDeniedException {
+      if (mounted) {
+        setState(
+          () => _locationStartError =
+              'Izin lokasi ditolak. Aktifkan izin lokasi untuk membagikan posisi.',
+        );
+      }
+    } on LocationServiceDisabledException {
+      if (mounted) {
+        setState(
+          () => _locationStartError = 'Aktifkan GPS untuk membagikan posisi.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _locationStartError =
+              'Lokasi belum dapat dibagikan. Periksa koneksi dan konfigurasi.',
+        );
+      }
+    } finally {
+      _startingLocation = false;
+    }
   }
 
   void _followSelf(DriverLocation? location) {
@@ -85,29 +128,46 @@ class _DriverTripMapScreenState extends State<DriverTripMapScreen> {
         return _body(context, trip, null, 'Perjalanan sudah berakhir.');
       }
 
-      // Stream lokasi driver sendiri
-      return StreamBuilder<DriverLocation?>(
-        stream: widget.locationService.watchDriverLocation(
-          driverId: widget.driverId,
-          tripId: widget.tripId,
+      if (widget.locationService.isConfigured &&
+          widget.locationService.activeTripId != widget.tripId &&
+          !_locationAttempted) {
+        _ensurePublishing();
+      }
+
+      // Stream lokasi driver sendiri (prioritas GPS lokal + sinkronisasi Firestore)
+      return ValueListenableBuilder<String?>(
+        valueListenable: widget.locationService.publishError,
+        builder: (context, publishError, _) => StreamBuilder<DriverLocation?>(
+          stream: widget.locationService.watchOwnLocation(
+            driverId: widget.driverId,
+            tripId: widget.tripId,
+          ),
+          builder: (context, locationSnapshot) {
+            final location = locationSnapshot.data;
+            if (location != null) {
+              _followSelf(location);
+            }
+            final String message;
+            if (_locationStartError != null) {
+              message = _locationStartError!;
+            } else if (locationSnapshot.hasError && location == null) {
+              message = 'Koneksi lokasi terputus.';
+            } else if (location == null &&
+                locationSnapshot.connectionState == ConnectionState.waiting) {
+              message = 'Menghubungkan ke GPS...';
+            } else if (location == null) {
+              message = 'Lokasi belum tersedia. Pastikan GPS aktif.';
+            } else if (publishError != null) {
+              message = 'GPS aktif di perangkat ($publishError)';
+            } else if (DateTime.now().difference(location.updatedAt) >
+                const Duration(seconds: 30)) {
+              message = 'GPS tidak diperbarui lebih dari 30 detik.';
+            } else {
+              message = 'GPS aktif — posisi Anda ditampilkan.';
+            }
+            return _body(context, trip, location, message);
+          },
         ),
-        builder: (context, locationSnapshot) {
-          if (locationSnapshot.hasError) {
-            return _body(context, trip, null, 'Koneksi lokasi terputus.');
-          }
-          final location = locationSnapshot.data;
-          _followSelf(location);
-          final message =
-              locationSnapshot.connectionState == ConnectionState.waiting
-              ? 'Menghubungkan ke GPS...'
-              : location == null
-              ? 'Lokasi belum tersedia. Pastikan GPS aktif.'
-              : DateTime.now().difference(location.updatedAt) >
-                    const Duration(seconds: 30)
-              ? 'GPS tidak diperbarui lebih dari 30 detik.'
-              : 'GPS aktif — posisi Anda ditampilkan.';
-          return _body(context, trip, location, message);
-        },
       );
     },
   );

@@ -90,10 +90,11 @@ class _PassengerShellState extends State<PassengerShell> {
             trip.status == TripStatus.completed) {
           _showStatusNotification(
             title: 'Perjalanan Selesai 🎉',
-            message: 'Anda telah sampai di tujuan. Terima kasih!',
+            message: 'Anda telah sampai di tujuan. Beri nilai driver Anda!',
             icon: Icons.check_circle,
             color: const Color(0xFF2E7D32),
-            trip: null,
+            trip: trip,
+            actionLabel: 'Beri Nilai',
           );
         }
       }
@@ -179,6 +180,7 @@ class _PassengerShellState extends State<PassengerShell> {
     required IconData icon,
     required Color color,
     Trip? trip,
+    String actionLabel = 'Lihat',
   }) {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -217,7 +219,7 @@ class _PassengerShellState extends State<PassengerShell> {
         ),
         action: trip != null
             ? SnackBarAction(
-                label: 'Lihat',
+                label: actionLabel,
                 textColor: Colors.white,
                 onPressed: () {
                   final req = RideRequest(
@@ -229,7 +231,11 @@ class _PassengerShellState extends State<PassengerShell> {
                     passengerCount: trip.passengerCount,
                     pickupLocation: trip.pickup,
                     destinationLocation: trip.destination,
-                    status: RideStatus.accepted,
+                    rating: trip.rating,
+                    ratingComment: trip.ratingComment,
+                    status: trip.status == TripStatus.completed
+                        ? RideStatus.completed
+                        : RideStatus.accepted,
                   );
                   _openTracking(req);
                 },

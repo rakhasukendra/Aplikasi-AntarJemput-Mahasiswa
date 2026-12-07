@@ -70,6 +70,8 @@ service cloud.firestore {
           && resource.data.status == 'completed'
           && request.resource.data.rating is int
           && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+          && (!('ratingComment' in request.resource.data)
+            || request.resource.data.ratingComment is string)
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['rating', 'ratingComment', 'ratedAt', 'updatedAt']))
       );
@@ -90,12 +92,14 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/trips/$(request.resource.data.tripId)).data.driverId == driverId
         && get(/databases/$(database)/documents/trips/$(request.resource.data.tripId)).data.status in ['accepted', 'arrived', 'inProgress'];
       allow delete: if signedIn() && request.auth.uid == driverId && isDriver()
+        && resource != null
         && resource.data.tripId is string
         && get(/databases/$(database)/documents/trips/$(resource.data.tripId)).data.driverId == driverId
         && get(/databases/$(database)/documents/trips/$(resource.data.tripId)).data.status in ['completed', 'cancelled'];
       allow read: if signedIn() && (
         request.auth.uid == driverId
-        || (resource.data.tripId is string
+        || (resource != null
+          && resource.data.tripId is string
           && get(/databases/$(database)/documents/trips/$(resource.data.tripId)).data.passengerId == request.auth.uid
           && get(/databases/$(database)/documents/trips/$(resource.data.tripId)).data.status in ['accepted', 'arrived', 'inProgress'])
       );

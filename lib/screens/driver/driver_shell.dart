@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../models/app_user.dart';
 import '../../models/trip.dart';
+import '../../services/driver_location_service.dart';
 import '../../services/trip_repository.dart';
 import 'available_trips_screen.dart';
 import 'driver_history_tab.dart';
@@ -11,8 +14,14 @@ import 'driver_history_tab.dart';
 class DriverShell extends StatefulWidget {
   final AppUser user;
   final TripRepository? tripRepository;
+  final DriverLocationService? locationService;
 
-  const DriverShell({super.key, required this.user, this.tripRepository});
+  const DriverShell({
+    super.key,
+    required this.user,
+    this.tripRepository,
+    this.locationService,
+  });
 
   @override
   State<DriverShell> createState() => _DriverShellState();
@@ -21,6 +30,13 @@ class DriverShell extends StatefulWidget {
 class _DriverShellState extends State<DriverShell> {
   int _index = 0;
   static const _titles = ['Perjalanan', 'Riwayat'];
+
+  late final bool _ownsLocationService = widget.locationService == null;
+  late final DriverLocationService _locationService =
+      widget.locationService ??
+      (widget.tripRepository?.isConfigured == true && Firebase.apps.isNotEmpty
+          ? DriverLocationService(firestore: FirebaseFirestore.instance)
+          : DriverLocationService());
 
   StreamSubscription<List<Trip>>? _tripsSub;
   StreamSubscription<List<Trip>>? _driverTripsSub;
@@ -71,6 +87,8 @@ class _DriverShellState extends State<DriverShell> {
     _driverTripsSub = repo.driverTrips(widget.user.uid).listen((trips) {
       if (!mounted) return;
 
+      _syncActiveTripLocation(trips);
+
       if (_initialDriverTripsLoad) {
         for (final t in trips) {
           _knownRatings[t.id] = t.rating;
@@ -89,6 +107,33 @@ class _DriverShellState extends State<DriverShell> {
         }
       }
     });
+  }
+
+  void _syncActiveTripLocation(List<Trip> trips) {
+    if (!_locationService.isConfigured) return;
+    final activeTrips = trips.where(
+      (t) =>
+          t.status == TripStatus.accepted ||
+          t.status == TripStatus.arrived ||
+          t.status == TripStatus.inProgress,
+    );
+    if (activeTrips.isNotEmpty) {
+      final activeTrip = activeTrips.first;
+      if (_locationService.activeTripId != activeTrip.id) {
+        unawaited(
+          _locationService
+              .startPublishing(
+                driverId: widget.user.uid,
+                tripId: activeTrip.id,
+              )
+              .catchError((Object error) {
+                debugPrint('Auto-start GPS failed: $error');
+              }),
+        );
+      }
+    } else if (_locationService.activeTripId != null) {
+      unawaited(_locationService.stopPublishing(deleteLastLocation: true));
+    }
   }
 
   void _showRatingNotification(Trip trip) {
@@ -220,6 +265,9 @@ class _DriverShellState extends State<DriverShell> {
   void dispose() {
     _tripsSub?.cancel();
     _driverTripsSub?.cancel();
+    if (_ownsLocationService) {
+      _locationService.dispose();
+    }
     super.dispose();
   }
 
@@ -260,8 +308,17 @@ class _DriverShellState extends State<DriverShell> {
       body: IndexedStack(
         index: _index,
         children: [
-          AvailableTripsScreen(user: widget.user, repository: repo),
-          DriverHistoryTab(driverId: widget.user.uid, repository: repo),
+          AvailableTripsScreen(
+            user: widget.user,
+            repository: repo,
+            locationService: _locationService,
+          ),
+          DriverHistoryTab(
+            driverId: widget.user.uid,
+            driver: widget.user,
+            repository: repo,
+            locationService: _locationService,
+          ),
         ],
       ),
       bottomNavigationBar: NavigationBar(

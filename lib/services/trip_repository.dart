@@ -123,11 +123,15 @@ class TripRepository {
   }) async {
     final firestore = _firestore;
     if (firestore == null) throw StateError('Firebase belum disiapkan.');
+    if (rating < 1 || rating > 5) {
+      throw ArgumentError('Rating harus antara 1 sampai 5.');
+    }
+    final trimmedComment = comment?.trim();
     final ref = _trips.doc(tripId);
     await ref.update({
       'rating': rating,
-      if (comment != null && comment.trim().isNotEmpty)
-        'ratingComment': comment.trim(),
+      if (trimmedComment != null && trimmedComment.isNotEmpty)
+        'ratingComment': trimmedComment,
       'ratedAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
@@ -135,7 +139,7 @@ class TripRepository {
 
   static Map<String, dynamic> _fromFirestore(Map<String, dynamic> data) {
     final result = Map<String, dynamic>.from(data);
-    for (final key in ['createdAt', 'updatedAt', 'scheduledAt']) {
+    for (final key in ['createdAt', 'updatedAt', 'scheduledAt', 'ratedAt']) {
       final value = result[key];
       if (value is Timestamp) result[key] = value.toDate();
     }

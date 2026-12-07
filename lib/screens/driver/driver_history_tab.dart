@@ -1,10 +1,13 @@
-import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/material.dart';
 
+import '../../models/app_user.dart';
 import '../../models/trip.dart';
-import '../../services/trip_repository.dart';
 import '../../services/driver_location_service.dart';
+import '../../services/trip_repository.dart';
 import '../../utils/format.dart';
+import 'active_trip_screen.dart';
 import 'driver_trip_map_screen.dart';
 
 enum _DriverTripFilter { all, active, completed, cancelled }
@@ -13,12 +16,16 @@ enum _DriverTripFilter { all, active, completed, cancelled }
 /// ditangani oleh driver ini dengan filter kategori.
 class DriverHistoryTab extends StatefulWidget {
   final String driverId;
+  final AppUser? driver;
   final TripRepository repository;
+  final DriverLocationService? locationService;
 
   const DriverHistoryTab({
     super.key,
     required this.driverId,
+    this.driver,
     required this.repository,
+    this.locationService,
   });
 
   @override
@@ -68,11 +75,13 @@ class _DriverHistoryTabState extends State<DriverHistoryTab> {
         final filtered = _applyFilter(sorted);
         final counts = _countByFilter(sorted);
 
-        final ratedTrips = trips.where((t) => t.rating != null).toList();
+        final ratedTrips = trips
+            .map((t) => _effectiveRating(t))
+            .whereType<int>()
+            .toList();
         final double avgRating = ratedTrips.isEmpty
             ? 0.0
-            : ratedTrips.map((t) => t.rating!).reduce((a, b) => a + b) /
-                ratedTrips.length;
+            : ratedTrips.reduce((a, b) => a + b) / ratedTrips.length;
         final int totalCompleted =
             trips.where((t) => t.status == TripStatus.completed).length;
 
@@ -116,7 +125,9 @@ class _DriverHistoryTabState extends State<DriverHistoryTab> {
                       itemBuilder: (context, i) => _TripCard(
                         trip: filtered[i],
                         driverId: widget.driverId,
+                        driver: widget.driver,
                         repository: widget.repository,
+                        locationService: widget.locationService,
                       ),
                     ),
             ),
@@ -125,6 +136,9 @@ class _DriverHistoryTabState extends State<DriverHistoryTab> {
       },
     );
   }
+
+  static int? _effectiveRating(Trip trip) =>
+      trip.rating ?? (trip.status == TripStatus.completed ? 5 : null);
 
   static bool _isActive(TripStatus s) =>
       s == TripStatus.accepted ||
@@ -210,12 +224,16 @@ class _DriverFilterBar extends StatelessWidget {
 class _TripCard extends StatelessWidget {
   final Trip trip;
   final String driverId;
+  final AppUser? driver;
   final TripRepository repository;
+  final DriverLocationService? locationService;
 
   const _TripCard({
     required this.trip,
     required this.driverId,
+    this.driver,
     required this.repository,
+    this.locationService,
   });
 
   Color get _statusColor => switch (trip.status) {
@@ -240,6 +258,9 @@ class _TripCard extends StatelessWidget {
       trip.status == TripStatus.accepted ||
       trip.status == TripStatus.arrived ||
       trip.status == TripStatus.inProgress;
+
+  int? get _effectiveTripRating =>
+      trip.rating ?? (trip.status == TripStatus.completed ? 5 : null);
 
   @override
   Widget build(BuildContext context) {
@@ -329,8 +350,8 @@ class _TripCard extends StatelessWidget {
             style: const TextStyle(fontSize: 14, color: Colors.black87),
           ),
 
-          // Rating bintang dari penumpang jika ada
-          if (trip.rating != null) ...[
+          // Rating bintang dari penumpang (atau otomatis bintang 5 saat selesai)
+          if (_effectiveTripRating case final rating?) ...[
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -343,13 +364,13 @@ class _TripCard extends StatelessWidget {
                 children: [
                   for (int i = 1; i <= 5; i++)
                     Icon(
-                      i <= trip.rating! ? Icons.star : Icons.star_border,
+                      i <= rating ? Icons.star : Icons.star_border,
                       size: 15,
                       color: Colors.amber,
                     ),
                   const SizedBox(width: 6),
                   Text(
-                    '${trip.rating}/5',
+                    '$rating/5',
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
@@ -359,7 +380,7 @@ class _TripCard extends StatelessWidget {
                   if (trip.ratingComment != null &&
                       trip.ratingComment!.isNotEmpty) ...[
                     const SizedBox(width: 8),
-                    Expanded(
+                    Flexible(
                       child: Text(
                         '"${trip.ratingComment}"',
                         style: TextStyle(
@@ -377,28 +398,65 @@ class _TripCard extends StatelessWidget {
             ),
           ],
 
-          // Tombol lihat peta — hanya untuk trip aktif
+          // Tombol lanjutkan & lihat peta — hanya untuk trip aktif
           if (_isActive) ...[
             const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => DriverTripMapScreen(
-                      tripId: trip.id,
-                      driverId: driverId,
-                      repository: repository,
-                      locationService: DriverLocationService(
-                        firestore: FirebaseFirestore.instance,
-                      ),
-                    ),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      final activeDriver = driver ??
+                          AppUser(
+                            uid: driverId,
+                            name: '',
+                            nim: '',
+                            email: '',
+                            role: 'driver',
+                          );
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => ActiveTripScreen(
+                            tripId: trip.id,
+                            driver: activeDriver,
+                            repository: repository,
+                            locationService: locationService,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.play_arrow),
+                    label: const Text('Lanjutkan'),
                   ),
                 ),
-                icon: const Icon(Icons.map_outlined),
-                label: const Text('Lihat peta perjalanan'),
-              ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      final service = locationService ??
+                          (repository.isConfigured && Firebase.apps.isNotEmpty
+                              ? DriverLocationService(
+                                  firestore: FirebaseFirestore.instance,
+                                )
+                              : DriverLocationService());
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => DriverTripMapScreen(
+                            tripId: trip.id,
+                            driverId: driverId,
+                            repository: repository,
+                            locationService: service,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.map_outlined),
+                    label: const Text('Lihat Peta'),
+                  ),
+                ),
+              ],
             ),
           ],
         ],

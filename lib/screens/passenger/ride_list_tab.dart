@@ -39,6 +39,7 @@ class _RideListTabState extends State<RideListTab> {
           builder: (context, snapshot) {
             final byId = {for (final item in localItems) item.id: item};
             for (final trip in snapshot.data ?? const <Trip>[]) {
+              final existingLocal = byId[trip.id];
               byId[trip.id] = RideRequest(
                 id: trip.id,
                 pickup: trip.pickup.label,
@@ -48,8 +49,9 @@ class _RideListTabState extends State<RideListTab> {
                 passengerCount: trip.passengerCount,
                 pickupLocation: trip.pickup,
                 destinationLocation: trip.destination,
-                rating: trip.rating,
-                ratingComment: trip.ratingComment,
+                rating: trip.rating ?? existingLocal?.rating,
+                ratingComment:
+                    trip.ratingComment ?? existingLocal?.ratingComment,
                 status: switch (trip.status) {
                   TripStatus.requested => RideStatus.pending,
                   TripStatus.accepted ||
@@ -244,13 +246,22 @@ class _RideCard extends StatelessWidget {
     }
   }
 
-  // BUG-3 fix: hanya tampilkan tracking untuk pesanan aktif
+  // Tampilkan tombol lacak untuk pesanan yang masih menunggu maupun diterima
   bool get _canTrack =>
       passengerId != null &&
       tripRepository?.isConfigured == true &&
       request.pickupLocation != null &&
       request.destinationLocation != null &&
-      request.status == RideStatus.accepted;
+      (request.status == RideStatus.pending ||
+          request.status == RideStatus.accepted);
+
+  bool get _canRate =>
+      passengerId != null &&
+      tripRepository?.isConfigured == true &&
+      request.pickupLocation != null &&
+      request.destinationLocation != null &&
+      request.status == RideStatus.completed &&
+      request.rating == null;
 
   @override
   Widget build(BuildContext context) {
@@ -376,7 +387,7 @@ class _RideCard extends StatelessWidget {
                   if (request.ratingComment != null &&
                       request.ratingComment!.isNotEmpty) ...[
                     const SizedBox(width: 8),
-                    Expanded(
+                    Flexible(
                       child: Text(
                         '"${request.ratingComment}"',
                         style: TextStyle(
@@ -428,6 +439,30 @@ class _RideCard extends StatelessWidget {
                 ),
                 icon: const Icon(Icons.map_outlined, size: 18),
                 label: const Text('Lacak perjalanan'),
+              ),
+            ),
+          ],
+
+          if (_canRate) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => TripTrackingScreen(
+                      tripId: request.id,
+                      passengerId: passengerId!,
+                      repository: tripRepository!,
+                      locationService: DriverLocationService(
+                        firestore: FirebaseFirestore.instance,
+                      ),
+                    ),
+                  ),
+                ),
+                icon: const Icon(Icons.star_outline, size: 18),
+                label: const Text('Beri Nilai Driver'),
               ),
             ),
           ],

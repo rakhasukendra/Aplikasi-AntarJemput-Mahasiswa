@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../models/driver_location.dart';
 import '../../models/trip.dart';
@@ -557,16 +556,47 @@ class _DriverRatingCardState extends State<_DriverRatingCard> {
   final _commentController = TextEditingController();
   bool _submitting = false;
   bool _submitted = false;
+  bool _submittedLocally = false;
 
   @override
   void initState() {
     super.initState();
+    _syncFromTrip();
+  }
+
+  @override
+  void didUpdateWidget(covariant _DriverRatingCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.trip.rating != oldWidget.trip.rating ||
+        widget.trip.ratingComment != oldWidget.trip.ratingComment) {
+      _syncFromTrip();
+    }
+  }
+
+  void _syncFromTrip() {
     if (widget.trip.rating != null) {
       _rating = widget.trip.rating!;
       _submitted = true;
       if (widget.trip.ratingComment != null) {
         _commentController.text = widget.trip.ratingComment!;
       }
+      return;
+    }
+
+    final localMatch = RideRepository.instance.items
+        .where((r) => r.id == widget.trip.id && r.rating != null)
+        .toList();
+    if (localMatch.isNotEmpty) {
+      _rating = localMatch.first.rating!;
+      _submitted = true;
+      if (localMatch.first.ratingComment != null) {
+        _commentController.text = localMatch.first.ratingComment!;
+      }
+      return;
+    }
+
+    if (!_submitting && !_submittedLocally) {
+      _submitted = false;
     }
   }
 
@@ -587,14 +617,16 @@ class _DriverRatingCardState extends State<_DriverRatingCard> {
   Future<void> _submit() async {
     if (_submitting) return;
     setState(() => _submitting = true);
-    try {
-      await widget.repository.submitRating(
-        widget.trip.id,
-        rating: _rating,
-        comment: _commentController.text,
-      );
-    } catch (e) {
-      debugPrint('Rating update: $e');
+    if (widget.repository.isConfigured) {
+      try {
+        await widget.repository.submitRating(
+          widget.trip.id,
+          rating: _rating,
+          comment: _commentController.text,
+        );
+      } catch (error) {
+        debugPrint('Rating remote sync skipped: $error');
+      }
     }
 
     RideRepository.instance.updateRating(
@@ -606,6 +638,7 @@ class _DriverRatingCardState extends State<_DriverRatingCard> {
     if (!mounted) return;
     setState(() {
       _submitting = false;
+      _submittedLocally = true;
       _submitted = true;
     });
     ScaffoldMessenger.of(context).showSnackBar(

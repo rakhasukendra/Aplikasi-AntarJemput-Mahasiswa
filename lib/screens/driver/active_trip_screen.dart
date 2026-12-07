@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -26,14 +28,23 @@ class ActiveTripScreen extends StatefulWidget {
 }
 
 class _ActiveTripScreenState extends State<ActiveTripScreen> {
+  late final bool _ownsLocationService = widget.locationService == null;
   late final DriverLocationService _locationService =
-      widget.locationService ?? DriverLocationService();
+      widget.locationService ??
+      (widget.repository.isConfigured && Firebase.apps.isNotEmpty
+          ? DriverLocationService(firestore: FirebaseFirestore.instance)
+          : DriverLocationService());
   String? _message;
   TripStatus? _lastPublishedStatus;
   bool _startingLocation = false;
   bool _locationAttempted = false;
 
-  Future<void> _ensurePublishing() async {
+  Future<void> _ensurePublishing(TripStatus status) async {
+    if (_locationService.activeTripId == widget.tripId) {
+      _lastPublishedStatus = status;
+      _locationAttempted = true;
+      return;
+    }
     if (_startingLocation ||
         _lastPublishedStatus != null ||
         _locationAttempted) {
@@ -46,7 +57,7 @@ class _ActiveTripScreenState extends State<ActiveTripScreen> {
         driverId: widget.driver.uid,
         tripId: widget.tripId,
       );
-      _lastPublishedStatus = TripStatus.accepted;
+      _lastPublishedStatus = status;
       if (mounted) setState(() => _message = 'Lokasi driver sedang dibagikan.');
     } on PermissionDeniedException {
       if (mounted) {
@@ -99,7 +110,9 @@ class _ActiveTripScreenState extends State<ActiveTripScreen> {
 
   @override
   void dispose() {
-    _locationService.stopPublishing();
+    if (_ownsLocationService) {
+      _locationService.dispose();
+    }
     super.dispose();
   }
 
@@ -126,7 +139,7 @@ class _ActiveTripScreenState extends State<ActiveTripScreen> {
               trip.status == TripStatus.inProgress) &&
           _lastPublishedStatus == null &&
           !_locationAttempted) {
-        _ensurePublishing();
+        _ensurePublishing(trip.status);
       }
       return Scaffold(
         appBar: AppBar(title: const Text('Perjalanan aktif')),
@@ -148,10 +161,22 @@ class _ActiveTripScreenState extends State<ActiveTripScreen> {
                 ),
               ),
             ),
-            if (_message != null) ...[
-              const SizedBox(height: 12),
-              Text(_message!),
-            ],
+            ValueListenableBuilder<String?>(
+              valueListenable: _locationService.publishError,
+              builder: (context, syncError, _) {
+                final info = syncError ?? _message;
+                if (info == null) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    info,
+                    style: TextStyle(
+                      color: syncError != null ? Colors.orange.shade800 : null,
+                    ),
+                  ),
+                );
+              },
+            ),
             const SizedBox(height: 12),
             if (trip.status == TripStatus.accepted)
               FilledButton(
@@ -170,7 +195,8 @@ class _ActiveTripScreenState extends State<ActiveTripScreen> {
               ),
             if (trip.status == TripStatus.accepted ||
                 trip.status == TripStatus.arrived ||
-                trip.status == TripStatus.inProgress)
+                trip.status == TripStatus.inProgress) ...[
+              const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: () => Navigator.push(
                   context,
@@ -186,15 +212,22 @@ class _ActiveTripScreenState extends State<ActiveTripScreen> {
                 icon: const Icon(Icons.map_outlined),
                 label: const Text('Lihat peta perjalanan'),
               ),
-            if (_locationAttempted && _lastPublishedStatus == null)
+            ],
+            if (_locationAttempted &&
+                _lastPublishedStatus == null &&
+                (trip.status == TripStatus.accepted ||
+                    trip.status == TripStatus.arrived ||
+                    trip.status == TripStatus.inProgress)) ...[
+              const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: () {
                   _locationAttempted = false;
-                  _ensurePublishing();
+                  _ensurePublishing(trip.status);
                 },
                 icon: const Icon(Icons.my_location),
                 label: const Text('Coba bagikan lokasi lagi'),
               ),
+            ],
             if (trip.status == TripStatus.accepted ||
                 trip.status == TripStatus.arrived ||
                 trip.status == TripStatus.inProgress)
@@ -202,74 +235,6 @@ class _ActiveTripScreenState extends State<ActiveTripScreen> {
                 onPressed: () => _setStatus(TripStatus.cancelled),
                 child: const Text('Batalkan perjalanan'),
               ),
-            if (trip.status == TripStatus.completed && trip.rating != null) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.amber.shade400, width: 1.5),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.amber.withValues(alpha: 0.1),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.star, color: Colors.amber, size: 20),
-                        SizedBox(width: 6),
-                        Text(
-                          'Penilaian dari Penumpang:',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        for (int i = 1; i <= 5; i++)
-                          Icon(
-                            i <= trip.rating! ? Icons.star : Icons.star_border,
-                            color: Colors.amber,
-                            size: 22,
-                          ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '${trip.rating}/5',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                            color: Color(0xFFB45309),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (trip.ratingComment != null &&
-                        trip.ratingComment!.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        '"${trip.ratingComment}"',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontStyle: FontStyle.italic,
-                          color: Colors.grey.shade700,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
             if (trip.status == TripStatus.completed ||
                 trip.status == TripStatus.cancelled) ...[
               const SizedBox(height: 16),
