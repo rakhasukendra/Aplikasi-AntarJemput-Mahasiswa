@@ -5,8 +5,10 @@ import 'package:latlong2/latlong.dart';
 import '../../models/driver_location.dart';
 import '../../models/trip.dart';
 import '../../services/driver_location_service.dart';
+import '../../services/pricing_service.dart';
 import '../../services/trip_repository.dart';
 import '../../services/ride_repository.dart';
+import '../../utils/format.dart';
 import '../../widgets/trip_status_timeline.dart';
 
 class TripTrackingScreen extends StatefulWidget {
@@ -343,6 +345,47 @@ class _TripTrackingScreenState extends State<TripTrackingScreen> {
                               title: 'Tujuan',
                               label: trip.destination.label,
                             ),
+                            if (PricingService.pricingForTrip(trip)
+                                case final pricing?) ...[
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.payments_outlined,
+                                      size: 18,
+                                      color: primary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Total harga (${formatDistance(pricing.distanceInMeters)})',
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      formatRupiah(pricing.totalFare),
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.bold,
+                                        color: primary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
 
                             // ── Fitur Rating Driver saat perjalanan selesai ──
                             if (trip.status == TripStatus.completed &&

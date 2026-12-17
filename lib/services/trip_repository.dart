@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/trip.dart';
+import 'pricing_service.dart';
 
 class TripRepository {
   final FirebaseFirestore? _firestore;
@@ -19,6 +20,12 @@ class TripRepository {
     if (draft.passengerId.isEmpty || draft.passengerCount < 1) {
       throw ArgumentError('Data pesanan tidak valid.');
     }
+    final pricing =
+        draft.pricing ??
+        await PricingService(firestore: firestore).estimateTripPricing(
+          pickup: draft.pickup,
+          destination: draft.destination,
+        );
     final doc = _trips.doc();
     await doc.set({
       'passengerId': draft.passengerId,
@@ -28,6 +35,7 @@ class TripRepository {
       'passengerCount': draft.passengerCount,
       'scheduledAt': Timestamp.fromDate(draft.scheduledAt),
       'status': TripStatus.requested.name,
+      ...pricing.toFirestoreMap(),
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
@@ -154,5 +162,12 @@ class TripRepository {
     destination: draft.destination,
     passengerCount: draft.passengerCount,
     status: TripStatus.requested,
+    distanceInMeters: draft.pricing?.distanceInMeters,
+    baseFare: draft.pricing?.baseFare,
+    pricePerKm: draft.pricing?.pricePerKm,
+    totalFare: draft.pricing?.totalFare,
+    commissionPercentage: draft.pricing?.commissionPercentage,
+    commissionAmount: draft.pricing?.commissionAmount,
+    driverIncome: draft.pricing?.driverIncome,
   );
 }

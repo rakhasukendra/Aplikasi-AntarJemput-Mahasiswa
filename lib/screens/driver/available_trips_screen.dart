@@ -6,6 +6,7 @@ import '../../models/app_user.dart';
 import '../../models/trip.dart';
 import '../../services/driver_location_service.dart';
 import '../../services/trip_repository.dart';
+import '../../widgets/driver_trip_pricing_box.dart';
 import 'active_trip_screen.dart';
 import 'driver_trip_map_screen.dart';
 
@@ -158,16 +159,52 @@ class AvailableTripsScreen extends StatelessWidget {
                     ),
                   for (final trip in available)
                     Card(
-                      child: ListTile(
-                        title: Text(
-                          '${trip.pickup.label} → ${trip.destination.label}',
-                        ),
-                        subtitle: Text('${trip.passengerCount} penumpang'),
-                        trailing: _AcceptButton(
-                          trip: trip,
-                          user: user,
-                          repository: repository,
-                          locationService: locationService,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${trip.pickup.label} → ${trip.destination.label}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '${trip.passengerCount} penumpang',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: Colors.grey.shade700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                _AcceptButton(
+                                  trip: trip,
+                                  user: user,
+                                  repository: repository,
+                                  locationService: locationService,
+                                ),
+                              ],
+                            ),
+                            DriverTripPricingBox(
+                              trip: trip,
+                              showMissingNotice: true,
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -248,6 +285,7 @@ class _ActiveTripBannerCard extends StatelessWidget {
               '${trip.passengerCount} penumpang',
               style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
             ),
+            DriverTripPricingBox(trip: trip),
             const SizedBox(height: 12),
             Row(
               children: [

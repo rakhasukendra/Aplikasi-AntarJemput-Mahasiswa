@@ -1,9 +1,15 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../models/ride_request.dart';
 import '../../models/ride_location.dart';
+import '../../models/trip_pricing.dart';
+import '../../services/pricing_service.dart';
 import '../../services/ride_repository.dart';
 import '../../services/trip_repository.dart';
 import '../../models/trip.dart';
@@ -15,6 +21,7 @@ class PassengerHomeTab extends StatefulWidget {
   final ValueChanged<RideRequest> onOrderCreated;
   final String? passengerId;
   final TripRepository? tripRepository;
+  final PricingService? pricingService;
   final bool localMode;
 
   const PassengerHomeTab({
@@ -22,6 +29,7 @@ class PassengerHomeTab extends StatefulWidget {
     required this.onOrderCreated,
     this.passengerId,
     this.tripRepository,
+    this.pricingService,
     this.localMode = false,
   });
 
@@ -96,12 +104,37 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
   bool _submitting = false;
   RideLocation? _pickupLocation;
   RideLocation? _destinationLocation;
+  TripPricing? _pricing;
+  bool _calculatingPricing = false;
+  int _pricingGeneration = 0;
+  String? _lastPricingKey;
+
+  PricingService get _resolvedPricingService =>
+      widget.pricingService ??
+      PricingService(
+        firestore:
+            widget.tripRepository?.isConfigured == true &&
+                Firebase.apps.isNotEmpty
+            ? FirebaseFirestore.instance
+            : null,
+      );
 
   @override
   void initState() {
     super.initState();
-    _pickupCtrl.addListener(() => setState(() {}));
-    _destCtrl.addListener(() => setState(() {}));
+    _pickupCtrl.addListener(_onLocationInputsChanged);
+    _destCtrl.addListener(_onLocationInputsChanged);
+  }
+
+  void _onLocationInputsChanged() {
+    if (_pickupCtrl.text.trim().isEmpty) {
+      _pickupLocation = null;
+    }
+    if (_destCtrl.text.trim().isEmpty) {
+      _destinationLocation = null;
+    }
+    setState(() {});
+    _refreshPricingIfReady();
   }
 
   @override
@@ -133,12 +166,37 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
     final tempText = _pickupCtrl.text;
     final tempLoc = _pickupLocation;
     setState(() {
-      _pickupCtrl.text = _destCtrl.text;
-      _destCtrl.text = tempText;
       _pickupLocation = _destinationLocation;
       _destinationLocation = tempLoc;
+      _pickupCtrl.text = _destCtrl.text;
+      _destCtrl.text = tempText;
+      _lastPricingKey = null;
     });
     _syncMapCamera();
+    _refreshPricingIfReady();
+  }
+
+  RideLocation? _matchSuggestion(String trimmed) {
+    final normalized = trimmed.toLowerCase();
+    for (final s in [..._pickupSuggestions, ..._destSuggestions]) {
+      if (s.label.toLowerCase() == normalized) {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  RideLocation? _effectiveInputLocation(String text, RideLocation? existing) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return null;
+    if (existing != null) {
+      return RideLocation(
+        latitude: existing.latitude,
+        longitude: existing.longitude,
+        label: trimmed,
+      );
+    }
+    return _matchSuggestion(trimmed);
   }
 
   RideLocation? _resolveRideLocation(String text, RideLocation? existing) {
@@ -151,17 +209,68 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
         label: trimmed,
       );
     }
-    final normalized = trimmed.toLowerCase();
-    for (final s in [..._pickupSuggestions, ..._destSuggestions]) {
-      if (s.label.toLowerCase() == normalized) {
-        return s;
+    return _matchSuggestion(trimmed) ??
+        RideLocation(
+          latitude: _campusCenter.latitude,
+          longitude: _campusCenter.longitude,
+          label: trimmed,
+        );
+  }
+
+  String _pricingKeyFor(RideLocation pickup, RideLocation destination) =>
+      '${pickup.latitude},${pickup.longitude}|'
+      '${destination.latitude},${destination.longitude}';
+
+  bool get _hasSelectedRoute {
+    final pickup = _effectiveInputLocation(_pickupCtrl.text, _pickupLocation);
+    final dest = _effectiveInputLocation(_destCtrl.text, _destinationLocation);
+    if (pickup == null || dest == null) return false;
+    return pickup.label.trim().toLowerCase() !=
+        dest.label.trim().toLowerCase();
+  }
+
+  void _refreshPricingIfReady({bool resolveTextFallback = false}) {
+    final pickup = resolveTextFallback
+        ? _resolveRideLocation(_pickupCtrl.text, _pickupLocation)
+        : _effectiveInputLocation(_pickupCtrl.text, _pickupLocation);
+    final dest = resolveTextFallback
+        ? _resolveRideLocation(_destCtrl.text, _destinationLocation)
+        : _effectiveInputLocation(_destCtrl.text, _destinationLocation);
+
+    if (pickup == null ||
+        dest == null ||
+        pickup.label.trim().toLowerCase() == dest.label.trim().toLowerCase()) {
+      _pricingGeneration++;
+      if (_pricing != null || _calculatingPricing || _lastPricingKey != null) {
+        setState(() {
+          _pricing = null;
+          _calculatingPricing = false;
+          _lastPricingKey = null;
+        });
       }
+      return;
     }
-    return RideLocation(
-      latitude: _campusCenter.latitude,
-      longitude: _campusCenter.longitude,
-      label: trimmed,
-    );
+
+    final key = _pricingKeyFor(pickup, dest);
+    if (key == _lastPricingKey && (_pricing != null || _calculatingPricing)) {
+      return;
+    }
+
+    _lastPricingKey = key;
+    final gen = ++_pricingGeneration;
+    setState(() => _calculatingPricing = true);
+
+    unawaited(() async {
+      final result = await _resolvedPricingService.estimateTripPricing(
+        pickup: pickup,
+        destination: dest,
+      );
+      if (!mounted || gen != _pricingGeneration) return;
+      setState(() {
+        _pricing = result;
+        _calculatingPricing = false;
+      });
+    }());
   }
 
   DateTime? get _scheduledAt {
@@ -224,23 +333,32 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
       _destinationLocation,
     );
 
+    if (pickupLocation == null || destinationLocation == null) {
+      _showMessage('Pilih titik jemput dan tujuan terlebih dahulu.');
+      return;
+    }
+
     final repository = widget.tripRepository;
     final firebaseReady = repository?.isConfigured == true;
 
     late final String rideId;
+    late final TripPricing pricing;
 
     setState(() => _submitting = true);
     try {
+      final pricingKey = _pricingKeyFor(pickupLocation, destinationLocation);
+      pricing = (_pricing != null && _lastPricingKey == pricingKey)
+          ? _pricing!
+          : await _resolvedPricingService.estimateTripPricing(
+              pickup: pickupLocation,
+              destination: destinationLocation,
+            );
+
       if (firebaseReady) {
         final passengerId = widget.passengerId;
 
         if (passengerId == null || passengerId.isEmpty) {
           _showMessage('Silakan login terlebih dahulu.');
-          return;
-        }
-
-        if (pickupLocation == null || destinationLocation == null) {
-          _showMessage('Pilih titik jemput dan tujuan terlebih dahulu.');
           return;
         }
 
@@ -252,6 +370,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
               destination: destinationLocation,
               passengerCount: _count,
               scheduledAt: scheduled,
+              pricing: pricing,
             ),
           );
 
@@ -282,14 +401,25 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
         passengerCount: _count,
         pickupLocation: pickupLocation,
         destinationLocation: destinationLocation,
+        distanceInMeters: pricing.distanceInMeters,
+        baseFare: pricing.baseFare,
+        pricePerKm: pricing.pricePerKm,
+        totalFare: pricing.totalFare,
+        commissionPercentage: pricing.commissionPercentage,
+        commissionAmount: pricing.commissionAmount,
+        driverIncome: pricing.driverIncome,
       );
       RideRepository.instance.add(request);
 
       // Reset form kembali ke langkah 1 agar siap untuk pesanan berikutnya
-      _pickupCtrl.clear();
-      _destCtrl.clear();
       _pickupLocation = null;
       _destinationLocation = null;
+      _lastPricingKey = null;
+      _pricing = null;
+      _calculatingPricing = false;
+      _pricingGeneration++;
+      _pickupCtrl.clear();
+      _destCtrl.clear();
       if (mounted) {
         setState(() {
           _stepIndex = 0;
@@ -323,6 +453,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
         _stepIndex = 1;
       });
       _syncMapCamera();
+      _refreshPricingIfReady(resolveTextFallback: true);
     }
   }
 
@@ -362,8 +493,10 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
         _destinationLocation = selected;
         _destCtrl.text = selected.label;
       }
+      _lastPricingKey = null;
     });
     _syncMapCamera();
+    _refreshPricingIfReady();
   }
 
   // ---------- Tampilan ----------
@@ -388,7 +521,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                     width: sheetWidth,
                     child: DraggableScrollableSheet(
                       key: ValueKey(_stepIndex),
-                      initialChildSize: _stepIndex == 0 ? 0.72 : 0.54,
+                      initialChildSize: _stepIndex == 0 ? 0.72 : 0.66,
                       minChildSize: 0.42,
                       maxChildSize: 0.9,
                       expand: false,
@@ -407,93 +540,102 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                           ],
                         ),
                         clipBehavior: Clip.antiAlias,
-                        child: ListView(
+                        child: SingleChildScrollView(
                           controller: scrollController,
                           padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-                          children: [
-                            Center(
-                              child: Container(
-                                width: 36,
-                                height: 4,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFD4D9CE),
-                                  borderRadius: BorderRadius.circular(4),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Center(
+                                child: Container(
+                                  width: 36,
+                                  height: 4,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFD4D9CE),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: 14),
-                            _activeOrderBanner(),
-                            Text(
-                              'Langkah ${_stepIndex + 1} dari 2',
-                              style: const TextStyle(
-                                fontSize: 14,
-                                color: Color(0xFF414B42),
+                              const SizedBox(height: 14),
+                              _activeOrderBanner(),
+                              Text(
+                                'Langkah ${_stepIndex + 1} dari 2',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  color: Color(0xFF414B42),
+                                ),
                               ),
-                            ),
-                            if (widget.localMode) ...[
+                              if (widget.localMode) ...[
+                                const SizedBox(height: 8),
+                                const Card(
+                                  child: Padding(
+                                    padding: EdgeInsets.all(12),
+                                    child: Text(
+                                      'Mode lokal: pesanan hanya tersimpan di perangkat ini dan tidak dikirim ke driver.',
+                                      style: TextStyle(fontSize: 14),
+                                    ),
+                                  ),
+                                ),
+                              ],
                               const SizedBox(height: 8),
-                              const Card(
-                                child: Padding(
-                                  padding: EdgeInsets.all(12),
-                                  child: Text(
-                                    'Mode lokal: pesanan hanya tersimpan di perangkat ini dan tidak dikirim ke driver.',
-                                    style: TextStyle(fontSize: 14),
-                                  ),
-                                ),
+                              LinearProgressIndicator(
+                                value: _stepIndex == 0 ? 0.5 : 1,
                               ),
-                            ],
-                            const SizedBox(height: 8),
-                            LinearProgressIndicator(
-                              value: _stepIndex == 0 ? 0.5 : 1,
-                            ),
-                            const SizedBox(height: 16),
-                            if (_stepIndex == 0) ...[
-                              _searchCard(),
                               const SizedBox(height: 16),
-                              SizedBox(
-                                height: 52,
-                                child: FilledButton(
-                                  onPressed: _continueToSchedule,
-                                  child: const Text(
-                                    'Lanjut',
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ] else ...[
-                              _scheduleCard(),
-                              const SizedBox(height: 12),
-                              _safetyCard(),
-                              const SizedBox(height: 16),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: OutlinedButton(
-                                      onPressed: () =>
-                                          setState(() => _stepIndex = 0),
-                                      child: const Text('Kembali'),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: FilledButton(
-                                      onPressed: _submit,
-                                      child: const Text(
-                                        'Pesan jemput',
-                                        style: TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.bold,
-                                        ),
+                              if (_stepIndex == 0) ...[
+                                _searchCard(),
+                                if (_hasSelectedRoute) ...[
+                                  const SizedBox(height: 12),
+                                  _pricingCard(),
+                                ],
+                                const SizedBox(height: 16),
+                                SizedBox(
+                                  height: 52,
+                                  child: FilledButton(
+                                    onPressed: _continueToSchedule,
+                                    child: const Text(
+                                      'Lanjut',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
                                       ),
                                     ),
                                   ),
-                                ],
-                              ),
+                                ),
+                              ] else ...[
+                                _scheduleCard(),
+                                const SizedBox(height: 12),
+                                _pricingCard(),
+                                const SizedBox(height: 12),
+                                _safetyCard(),
+                                const SizedBox(height: 16),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: OutlinedButton(
+                                        onPressed: () =>
+                                            setState(() => _stepIndex = 0),
+                                        child: const Text('Kembali'),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: FilledButton(
+                                        onPressed: _submit,
+                                        child: const Text(
+                                          'Pesan jemput',
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -637,10 +779,12 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
             _pickupSuggestions,
             onSelected: (loc) {
               setState(() {
-                _pickupCtrl.text = loc.label;
                 _pickupLocation = loc;
+                _pickupCtrl.text = loc.label;
+                _lastPricingKey = null;
               });
               _syncMapCamera();
+              _refreshPricingIfReady();
             },
           ),
 
@@ -679,10 +823,12 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
             _destSuggestions,
             onSelected: (loc) {
               setState(() {
-                _destCtrl.text = loc.label;
                 _destinationLocation = loc;
+                _destCtrl.text = loc.label;
+                _lastPricingKey = null;
               });
               _syncMapCamera();
+              _refreshPricingIfReady();
             },
           ),
         ],
@@ -822,6 +968,104 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
     );
   }
 
+  Widget _pricingCard() {
+    final pricing = _pricing;
+    final primary = Theme.of(context).colorScheme.primary;
+
+    return _SectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.two_wheeler, size: 20, color: primary),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Rincian harga (Sepeda motor)',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
+              if (_calculatingPricing)
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (pricing == null)
+            Text(
+              'Menghitung jarak rute jalan raya dan tarif...',
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+            )
+          else ...[
+            _pricingRow(
+              'Jarak perjalanan',
+              formatDistance(pricing.distanceInMeters),
+            ),
+            const SizedBox(height: 6),
+            _pricingRow('Tarif dasar', formatRupiah(pricing.baseFare)),
+            const SizedBox(height: 6),
+            _pricingRow('Biaya jarak', formatRupiah(pricing.distanceFare)),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 10),
+              child: Divider(height: 1),
+            ),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Total harga',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                Text(
+                  formatRupiah(pricing.totalFare),
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    color: primary,
+                  ),
+                ),
+              ],
+            ),
+            if (pricing.totalFare != pricing.baseFare + pricing.distanceFare) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Sudah disesuaikan dengan tarif minimum dan pembulatan ke atas Rp500.',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              ),
+            ],
+            if (pricing.isEstimatedRoute) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Menggunakan estimasi rute karena layanan rute jalan sedang tidak terjangkau.',
+                style: TextStyle(fontSize: 12, color: Colors.orange.shade800),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _pricingRow(String label, String value) => Row(
+    children: [
+      Expanded(
+        child: Text(
+          label,
+          style: TextStyle(fontSize: 14, color: Colors.grey.shade800),
+        ),
+      ),
+      Text(
+        value,
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      ),
+    ],
+  );
+
   Widget _safetyCard() {
     return _SectionCard(
       child: Row(
@@ -958,6 +1202,13 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                       passengerCount: trip.passengerCount,
                       pickupLocation: trip.pickup,
                       destinationLocation: trip.destination,
+                      distanceInMeters: trip.distanceInMeters,
+                      baseFare: trip.baseFare,
+                      pricePerKm: trip.pricePerKm,
+                      totalFare: trip.totalFare,
+                      commissionPercentage: trip.commissionPercentage,
+                      commissionAmount: trip.commissionAmount,
+                      driverIncome: trip.driverIncome,
                       rating: trip.rating,
                       ratingComment: trip.ratingComment,
                       status: trip.status == TripStatus.requested

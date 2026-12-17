@@ -231,6 +231,13 @@ class _PassengerShellState extends State<PassengerShell> {
                     passengerCount: trip.passengerCount,
                     pickupLocation: trip.pickup,
                     destinationLocation: trip.destination,
+                    distanceInMeters: trip.distanceInMeters,
+                    baseFare: trip.baseFare,
+                    pricePerKm: trip.pricePerKm,
+                    totalFare: trip.totalFare,
+                    commissionPercentage: trip.commissionPercentage,
+                    commissionAmount: trip.commissionAmount,
+                    driverIncome: trip.driverIncome,
                     rating: trip.rating,
                     ratingComment: trip.ratingComment,
                     status: trip.status == TripStatus.completed

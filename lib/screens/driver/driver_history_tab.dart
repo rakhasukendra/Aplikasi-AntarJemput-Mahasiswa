@@ -7,6 +7,7 @@ import '../../models/trip.dart';
 import '../../services/driver_location_service.dart';
 import '../../services/trip_repository.dart';
 import '../../utils/format.dart';
+import '../../widgets/driver_trip_pricing_box.dart';
 import 'active_trip_screen.dart';
 import 'driver_trip_map_screen.dart';
 
@@ -349,6 +350,7 @@ class _TripCard extends StatelessWidget {
             '${trip.passengerCount} penumpang',
             style: const TextStyle(fontSize: 14, color: Colors.black87),
           ),
+          DriverTripPricingBox(trip: trip),
 
           // Rating bintang dari penumpang (atau otomatis bintang 5 saat selesai)
           if (_effectiveTripRating case final rating?) ...[

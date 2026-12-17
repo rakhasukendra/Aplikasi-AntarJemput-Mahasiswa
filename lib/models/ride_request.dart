@@ -18,6 +18,13 @@ class RideRequest {
   final int passengerCount;
   final RideLocation? pickupLocation;
   final RideLocation? destinationLocation;
+  final int? distanceInMeters;
+  final int? baseFare;
+  final int? pricePerKm;
+  final int? totalFare;
+  final int? commissionPercentage;
+  final int? commissionAmount;
+  final int? driverIncome;
   int? rating;
   String? ratingComment;
   RideStatus status;
@@ -30,6 +37,13 @@ class RideRequest {
     required this.passengerCount,
     this.pickupLocation,
     this.destinationLocation,
+    this.distanceInMeters,
+    this.baseFare,
+    this.pricePerKm,
+    this.totalFare,
+    this.commissionPercentage,
+    this.commissionAmount,
+    this.driverIncome,
     this.rating,
     this.ratingComment,
     this.status = RideStatus.pending,

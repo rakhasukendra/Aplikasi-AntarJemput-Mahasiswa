@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'ride_location.dart';
+import 'trip_pricing.dart';
 
 enum TripStatus {
   requested,
@@ -25,6 +26,13 @@ class Trip {
   final DateTime? updatedAt;
   final int? rating;
   final String? ratingComment;
+  final int? distanceInMeters;
+  final int? baseFare;
+  final int? pricePerKm;
+  final int? totalFare;
+  final int? commissionPercentage;
+  final int? commissionAmount;
+  final int? driverIncome;
 
   const Trip({
     required this.id,
@@ -40,6 +48,13 @@ class Trip {
     this.updatedAt,
     this.rating,
     this.ratingComment,
+    this.distanceInMeters,
+    this.baseFare,
+    this.pricePerKm,
+    this.totalFare,
+    this.commissionPercentage,
+    this.commissionAmount,
+    this.driverIncome,
   });
 
   Map<String, Object?> toMap() => {
@@ -55,6 +70,14 @@ class Trip {
     'updatedAt': updatedAt,
     if (rating != null) 'rating': rating,
     if (ratingComment != null) 'ratingComment': ratingComment,
+    if (distanceInMeters != null) 'distanceInMeters': distanceInMeters,
+    if (baseFare != null) 'baseFare': baseFare,
+    if (pricePerKm != null) 'pricePerKm': pricePerKm,
+    if (totalFare != null) 'totalFare': totalFare,
+    if (commissionPercentage != null)
+      'commissionPercentage': commissionPercentage,
+    if (commissionAmount != null) 'commissionAmount': commissionAmount,
+    if (driverIncome != null) 'driverIncome': driverIncome,
   };
 
   factory Trip.fromMap(String id, Map<String, dynamic> map) {
@@ -63,6 +86,8 @@ class Trip {
       if (value is Timestamp) return value.toDate();
       return null;
     }
+
+    int? readInt(Object? value) => (value as num?)?.toInt();
 
     return Trip(
       id: id,
@@ -80,8 +105,15 @@ class Trip {
       scheduledAt: readDate(map['scheduledAt']),
       createdAt: readDate(map['createdAt']),
       updatedAt: readDate(map['updatedAt']),
-      rating: (map['rating'] as num?)?.toInt(),
+      rating: readInt(map['rating']),
       ratingComment: map['ratingComment'] as String?,
+      distanceInMeters: readInt(map['distanceInMeters']),
+      baseFare: readInt(map['baseFare']),
+      pricePerKm: readInt(map['pricePerKm']),
+      totalFare: readInt(map['totalFare']),
+      commissionPercentage: readInt(map['commissionPercentage']),
+      commissionAmount: readInt(map['commissionAmount']),
+      driverIncome: readInt(map['driverIncome']),
     );
   }
 }
@@ -92,6 +124,7 @@ class TripDraft {
   final RideLocation destination;
   final int passengerCount;
   final DateTime scheduledAt;
+  final TripPricing? pricing;
 
   const TripDraft({
     required this.passengerId,
@@ -99,5 +132,6 @@ class TripDraft {
     required this.destination,
     required this.passengerCount,
     required this.scheduledAt,
+    this.pricing,
   });
 }

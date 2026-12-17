@@ -7,6 +7,7 @@ import '../../models/app_user.dart';
 import '../../models/trip.dart';
 import '../../services/driver_location_service.dart';
 import '../../services/trip_repository.dart';
+import '../../widgets/driver_trip_pricing_box.dart';
 import 'driver_trip_map_screen.dart';
 
 class ActiveTripScreen extends StatefulWidget {
@@ -155,6 +156,7 @@ class _ActiveTripScreenState extends State<ActiveTripScreen> {
                     Text('Jemput: ${trip.pickup.label}'),
                     const SizedBox(height: 10),
                     Text('Tujuan: ${trip.destination.label}'),
+                    DriverTripPricingBox(trip: trip),
                     const SizedBox(height: 12),
                     _StatusBadge(status: trip.status),
                   ],

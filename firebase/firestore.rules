@@ -28,6 +28,11 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    match /pricing_configs/{configId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
     match /trips/{tripId} {
       allow create: if signedIn()
         && request.resource.data.passengerId == request.auth.uid
@@ -38,7 +43,21 @@ service cloud.firestore {
         && request.resource.data.passengerCount >= 1
         && request.resource.data.passengerCount <= 4
         && validPoint(request.resource.data.pickup)
-        && validPoint(request.resource.data.destination);
+        && validPoint(request.resource.data.destination)
+        && request.resource.data.distanceInMeters is int
+        && request.resource.data.distanceInMeters >= 0
+        && request.resource.data.baseFare is int
+        && request.resource.data.baseFare >= 0
+        && request.resource.data.pricePerKm is int
+        && request.resource.data.pricePerKm >= 0
+        && request.resource.data.totalFare is int
+        && request.resource.data.totalFare >= 0
+        && request.resource.data.commissionPercentage is int
+        && request.resource.data.commissionPercentage >= 0
+        && request.resource.data.commissionAmount is int
+        && request.resource.data.commissionAmount >= 0
+        && request.resource.data.driverIncome is int
+        && request.resource.data.driverIncome >= 0;
 
       allow read: if signedIn() && (
         resource.data.passengerId == request.auth.uid

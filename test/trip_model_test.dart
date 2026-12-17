@@ -20,6 +20,13 @@ void main() {
       status: TripStatus.accepted,
       rating: 5,
       ratingComment: 'Pelayanan sangat ramah!',
+      distanceInMeters: 5000,
+      baseFare: 2000,
+      pricePerKm: 1500,
+      totalFare: 9500,
+      commissionPercentage: 5,
+      commissionAmount: 475,
+      driverIncome: 9025,
     );
 
     final decoded = Trip.fromMap(trip.id, trip.toMap());
@@ -29,6 +36,13 @@ void main() {
     expect(decoded.driverName, 'Budi');
     expect(decoded.rating, 5);
     expect(decoded.ratingComment, 'Pelayanan sangat ramah!');
+    expect(decoded.distanceInMeters, 5000);
+    expect(decoded.baseFare, 2000);
+    expect(decoded.pricePerKm, 1500);
+    expect(decoded.totalFare, 9500);
+    expect(decoded.commissionPercentage, 5);
+    expect(decoded.commissionAmount, 475);
+    expect(decoded.driverIncome, 9025);
   });
 
   test('unconfigured repository rejects live trip creation', () async {

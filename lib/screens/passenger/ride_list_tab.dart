@@ -49,6 +49,17 @@ class _RideListTabState extends State<RideListTab> {
                 passengerCount: trip.passengerCount,
                 pickupLocation: trip.pickup,
                 destinationLocation: trip.destination,
+                distanceInMeters:
+                    trip.distanceInMeters ?? existingLocal?.distanceInMeters,
+                baseFare: trip.baseFare ?? existingLocal?.baseFare,
+                pricePerKm: trip.pricePerKm ?? existingLocal?.pricePerKm,
+                totalFare: trip.totalFare ?? existingLocal?.totalFare,
+                commissionPercentage:
+                    trip.commissionPercentage ??
+                    existingLocal?.commissionPercentage,
+                commissionAmount:
+                    trip.commissionAmount ?? existingLocal?.commissionAmount,
+                driverIncome: trip.driverIncome ?? existingLocal?.driverIncome,
                 rating: trip.rating ?? existingLocal?.rating,
                 ratingComment:
                     trip.ratingComment ?? existingLocal?.ratingComment,
@@ -345,7 +356,7 @@ class _RideCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
 
-          // Jumlah penumpang
+          // Jumlah penumpang & tarif jika tersedia
           Row(
             children: [
               Icon(Icons.person_outline, size: 16, color: Colors.grey.shade600),
@@ -354,6 +365,17 @@ class _RideCard extends StatelessWidget {
                 '${request.passengerCount} penumpang',
                 style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
               ),
+              if (request.totalFare != null) ...[
+                const Spacer(),
+                Text(
+                  formatRupiah(request.totalFare!),
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              ],
             ],
           ),
 
